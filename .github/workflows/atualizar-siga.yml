@@ -1,0 +1,54 @@
+name: Atualizar dados SIGA
+
+# Confere todo dia se a ANEEL publicou um mês novo.
+# Só grava e publica quando o mês ainda não está no painel (um ponto por mês).
+on:
+  schedule:
+    - cron: '13 11 * * *'   # todo dia às 08:13 (horário de Brasília)
+  workflow_dispatch:         # botão "Run workflow" para rodar na hora
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: atualizar-siga
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Copiar o repositório
+        uses: actions/checkout@v4
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar pandas
+        run: pip install --quiet pandas
+
+      - name: Baixar o SIGA e atualizar siga_data.json
+        run: python atualizar_automatico.py
+
+      - name: Publicar no site (só se houver mês novo)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Nenhum mês novo. O site continua como está."
+            exit 0
+          fi
+          REF=$(python -c "import json;print(json.load(open('siga_data.json',encoding='utf-8'))['ufs_disponiveis'][0]['data_referencia'])")
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add siga_data.json dados/
+          git commit -m "Atualização automática SIGA/ANEEL: referência $REF"
+          git push
+          # pede ao GitHub Pages que republique o site com o arquivo novo
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" >/dev/null 2>&1 \
+            && echo "Publicação do site solicitada." \
+            || echo "O GitHub Pages vai publicar pelo próprio commit."
