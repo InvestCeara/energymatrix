@@ -16,8 +16,11 @@ Regras:
   - Cada CSV baixado fica guardado, compactado, em dados/siga_AAAA-MM-DD.csv.gz.
 
 Uso:
-  python atualizar_automatico.py                  (baixa da ANEEL)
-  python atualizar_automatico.py --csv arquivo.csv (usa um CSV já baixado)
+  python atualizar_automatico.py --ultimo-arquivo  (usa o CSV mais recente em dados/;
+                                                    é o modo usado pelo GitHub)
+  python atualizar_automatico.py --csv arquivo.csv (usa um CSV, .csv ou .csv.gz)
+  python atualizar_automatico.py                   (tenta baixar da ANEEL; o portal
+                                                    bloqueia servidores fora do Brasil)
 
 Dependência: pip install pandas
 """
@@ -127,6 +130,8 @@ def baixar_csv():
 
 # ── Leitura ─────────────────────────────────────────────────────────────────
 def ler_csv(conteudo: bytes) -> pd.DataFrame:
+    if conteudo[:2] == b'\x1f\x8b':          # arquivo .gz
+        conteudo = gzip.decompress(conteudo)
     for enc in ('utf-8-sig', 'latin-1'):
         try:
             df = pd.read_csv(io.BytesIO(conteudo), sep=';', dtype=str, encoding=enc,
@@ -336,7 +341,14 @@ def main():
 
     args = sys.argv[1:]
     try:
-        if '--csv' in args:
+        if '--ultimo-arquivo' in args:
+            arquivos = sorted(PASTA_ARQ.glob('siga_*.csv.gz'))
+            if not arquivos:
+                raise ErroAtualizacao('Nenhum arquivo dados/siga_*.csv.gz encontrado.')
+            caminho = arquivos[-1]
+            log(f'  Usando o arquivo mais recente enviado: {caminho}')
+            conteudo = caminho.read_bytes()
+        elif '--csv' in args:
             caminho = Path(args[args.index('--csv') + 1])
             log(f'  Usando arquivo local: {caminho}')
             conteudo = caminho.read_bytes()
@@ -354,8 +366,9 @@ def main():
         ARQ_JSON.write_text(json.dumps(novo, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         PASTA_ARQ.mkdir(exist_ok=True)
         arq = PASTA_ARQ / f'siga_{data_iso}.csv.gz'
-        with gzip.open(arq, 'wb', compresslevel=9) as f:
-            f.write(conteudo)
+        if not arq.exists():                       # não regrava o arquivo já enviado
+            with gzip.open(arq, 'wb', compresslevel=9) as f:
+                f.write(conteudo if conteudo[:2] != b'\x1f\x8b' else gzip.decompress(conteudo))
 
         ce = novo['estados'].get('CE')
         log(f'\n✓ siga_data.json atualizado com o mês {data_iso}')
