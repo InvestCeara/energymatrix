@@ -1,11 +1,15 @@
 name: Atualizar dados SIGA
 
-# Confere todo dia se a ANEEL publicou um mês novo.
-# Só grava e publica quando o mês ainda não está no painel (um ponto por mês).
+# O portal da ANEEL bloqueia servidores fora do Brasil, então quem baixa o CSV
+# é o computador da SRI (buscar_siga.py), que o envia para dados/ neste
+# repositório. A chegada desse arquivo dispara esta atualização, que calcula o
+# mês novo, grava o siga_data.json e publica o site.
 on:
-  schedule:
-    - cron: '13 11 * * *'   # todo dia às 08:13 (horário de Brasília)
-  workflow_dispatch:         # botão "Run workflow" para rodar na hora
+  push:
+    branches: [main]
+    paths:
+      - 'dados/siga_*.csv.gz'
+  workflow_dispatch:         # botão "Run workflow": reprocessa o arquivo mais recente
 
 permissions:
   contents: write
@@ -18,7 +22,7 @@ concurrency:
 jobs:
   atualizar:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - name: Copiar o repositório
         uses: actions/checkout@v4
@@ -31,8 +35,8 @@ jobs:
       - name: Instalar pandas
         run: pip install --quiet pandas
 
-      - name: Baixar o SIGA e atualizar siga_data.json
-        run: python atualizar_automatico.py
+      - name: Calcular o mês novo e atualizar siga_data.json
+        run: python atualizar_automatico.py --ultimo-arquivo
 
       - name: Publicar no site (só se houver mês novo)
         env:
